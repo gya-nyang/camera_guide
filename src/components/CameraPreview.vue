@@ -6,6 +6,12 @@ const loading = ref(true)
 const error = ref(null)
 let localStream = null
 
+// Zoom state
+const zoomVal = ref(1.0)
+const zoomMin = ref(1.0)
+const zoomMax = ref(4.0)
+const hasHardwareZoom = ref(false)
+
 onMounted(() => {
   startCamera()
 })
@@ -18,6 +24,7 @@ const startCamera = async () => {
   loading.value = true
   error.value = null
   
+  // We can request PTZ (pan-tilt-zoom) permission using the zoom constraint
   const constraints = {
     audio: false,
     video: {
@@ -53,7 +60,55 @@ const bindStream = (stream) => {
   if (videoRef.value) {
     videoRef.value.srcObject = stream
   }
+  
+  // Detect Zoom Capabilities
+  const track = stream.getVideoTracks()[0]
+  if (track) {
+    try {
+      // If the browser supports capabilities
+      if (typeof track.getCapabilities === 'function') {
+        const capabilities = track.getCapabilities()
+        if (capabilities.zoom) {
+          hasHardwareZoom.value = true
+          zoomMin.value = capabilities.zoom.min || 1.0
+          zoomMax.value = capabilities.zoom.max || 4.0
+          zoomVal.value = capabilities.zoom.min || 1.0
+          console.log('Hardware zoom supported. Range:', zoomMin.value, 'to', zoomMax.value)
+        } else {
+          setupDigitalZoom()
+        }
+      } else {
+        setupDigitalZoom()
+      }
+    } catch (e) {
+      console.warn('Could not read camera capabilities, using digital zoom fallback.', e)
+      setupDigitalZoom()
+    }
+  }
   loading.value = false
+}
+
+const setupDigitalZoom = () => {
+  hasHardwareZoom.value = false
+  zoomMin.value = 1.0
+  zoomMax.value = 4.0
+  zoomVal.value = 1.0
+}
+
+const setZoom = async (val) => {
+  zoomVal.value = parseFloat(val)
+  if (hasHardwareZoom.value && localStream) {
+    const track = localStream.getVideoTracks()[0]
+    if (track) {
+      try {
+        await track.applyConstraints({
+          advanced: [{ zoom: zoomVal.value }]
+        })
+      } catch (err) {
+        console.error('Failed to apply hardware zoom constraint:', err)
+      }
+    }
+  }
 }
 
 const stopCamera = () => {
@@ -69,13 +124,25 @@ const captureFrame = () => {
   if (!video || !video.videoWidth || loading.value) return null
   
   const canvas = document.createElement('canvas')
-  // Match current video feed aspect ratio
+  // Match current video feed resolution
   canvas.width = video.videoWidth
   canvas.height = video.videoHeight
   
   const ctx = canvas.getContext('2d')
-  // Draw the video frame to canvas
-  ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+  
+  if (hasHardwareZoom.value) {
+    // Hardware zoom is active on the stream, draw normally
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+  } else {
+    // Digital zoom simulation: crop the center of the video frame and upscale it
+    const zoom = zoomVal.value
+    const sWidth = video.videoWidth / zoom
+    const sHeight = video.videoHeight / zoom
+    const sx = (video.videoWidth - sWidth) / 2
+    const sy = (video.videoHeight - sHeight) / 2
+    
+    ctx.drawImage(video, sx, sy, sWidth, sHeight, 0, 0, canvas.width, canvas.height)
+  }
   
   // Convert to Base64 JPEG string
   return canvas.toDataURL('image/jpeg', 0.85)
@@ -106,15 +173,34 @@ defineExpose({
       <button class="btn-tactical danger" @click="reloadCamera">RETRY INITIALIZATION</button>
     </div>
 
-    <!-- Live Stream Video -->
-    <video
-      v-show="!loading && !error"
-      ref="videoRef"
-      autoplay
-      playsinline
-      muted
-      class="video-feed"
-    ></video>
+    <!-- Live Stream Video Wrap -->
+    <div v-show="!loading && !error" class="video-wrapper">
+      <video
+        ref="videoRef"
+        autoplay
+        playsinline
+        muted
+        class="video-feed"
+        :style="!hasHardwareZoom ? { transform: `scale(${zoomVal})`, transformOrigin: 'center center' } : {}"
+      ></video>
+    </div>
+
+    <!-- Zoom HUD Controls (Floating overlays on the right side) -->
+    <div v-if="!loading && !error" class="zoom-control-hud">
+      <span class="zoom-readout">{{ zoomVal.toFixed(1) }}x</span>
+      <div class="zoom-slider-container">
+        <input
+          type="range"
+          :min="zoomMin"
+          :max="zoomMax"
+          step="0.1"
+          :value="zoomVal"
+          @input="e => setZoom(e.target.value)"
+          class="zoom-slider"
+        />
+      </div>
+      <span class="zoom-type">{{ hasHardwareZoom ? 'HW' : 'DG' }}</span>
+    </div>
   </div>
 </template>
 
@@ -127,10 +213,91 @@ defineExpose({
   overflow: hidden;
 }
 
+.video-wrapper {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+}
+
 .video-feed {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: transform 0.1s ease-out;
+}
+
+/* Floating Zoom HUD Controls */
+.zoom-control-hud {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  background: rgba(5, 8, 17, 0.85);
+  border: 1px solid var(--border-cyan);
+  padding: 16px 8px;
+  border-radius: 4px;
+  pointer-events: auto; /* enable touch/click inside the HUD overlay */
+  box-shadow: 0 0 10px rgba(0, 255, 255, 0.1);
+  width: 44px;
+
+  .zoom-readout {
+    font-size: 10px;
+    font-weight: bold;
+    color: var(--neon-cyan);
+    text-shadow: 0 0 4px var(--neon-cyan);
+  }
+
+  .zoom-slider-container {
+    height: 110px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    width: 20px;
+  }
+
+  .zoom-slider {
+    position: absolute;
+    transform: rotate(-90deg);
+    width: 100px;
+    background: transparent;
+    accent-color: var(--neon-cyan);
+    cursor: pointer;
+    margin: 0;
+    
+    // Custom slider styling to look tactical
+    &::-webkit-slider-runnable-track {
+      background: rgba(0, 255, 255, 0.15);
+      height: 3px;
+      border: 1px solid rgba(0, 255, 255, 0.3);
+    }
+    
+    &::-webkit-slider-thumb {
+      background: var(--neon-cyan);
+      border: 1px solid #000;
+      width: 10px;
+      height: 10px;
+      border-radius: 0; /* sharp square thumb */
+      margin-top: -4px;
+      box-shadow: 0 0 6px var(--neon-cyan);
+    }
+  }
+
+  .zoom-type {
+    font-size: 8px;
+    color: var(--text-muted);
+    font-weight: bold;
+    background: rgba(0, 0, 0, 0.5);
+    padding: 1px 3px;
+    border-radius: 1px;
+    border: 1px solid rgba(125, 165, 201, 0.2);
+  }
 }
 
 /* Loading & Error States */
