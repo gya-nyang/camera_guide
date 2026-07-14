@@ -24,7 +24,6 @@ const startCamera = async () => {
   loading.value = true
   error.value = null
   
-  // We can request PTZ (pan-tilt-zoom) permission using the zoom constraint
   const constraints = {
     audio: false,
     video: {
@@ -65,7 +64,6 @@ const bindStream = (stream) => {
   const track = stream.getVideoTracks()[0]
   if (track) {
     try {
-      // If the browser supports capabilities
       if (typeof track.getCapabilities === 'function') {
         const capabilities = track.getCapabilities()
         if (capabilities.zoom) {
@@ -118,33 +116,37 @@ const stopCamera = () => {
   }
 }
 
-// Captured image helper
+// Captured image helper - ALWAYS center-cropped to 1:1 Square
 const captureFrame = () => {
   const video = videoRef.value
   if (!video || !video.videoWidth || loading.value) return null
   
+  // 1:1 Square size based on the smaller video dimension
+  const size = Math.min(video.videoWidth, video.videoHeight)
+  
+  // Calculate center coordinates
+  const sx = (video.videoWidth - size) / 2
+  const sy = (video.videoHeight - size) / 2
+  
   const canvas = document.createElement('canvas')
-  // Match current video feed resolution
-  canvas.width = video.videoWidth
-  canvas.height = video.videoHeight
+  canvas.width = size
+  canvas.height = size
   
   const ctx = canvas.getContext('2d')
   
   if (hasHardwareZoom.value) {
-    // Hardware zoom is active on the stream, draw normally
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+    // Hardware zoom is active: draw center-cropped 1:1 square
+    ctx.drawImage(video, sx, sy, size, size, 0, 0, size, size)
   } else {
-    // Digital zoom simulation: crop the center of the video frame and upscale it
+    // Digital zoom simulation: crop smaller center 1:1 square and upscale
     const zoom = zoomVal.value
-    const sWidth = video.videoWidth / zoom
-    const sHeight = video.videoHeight / zoom
-    const sx = (video.videoWidth - sWidth) / 2
-    const sy = (video.videoHeight - sHeight) / 2
+    const sSize = size / zoom
+    const zx = sx + (size - sSize) / 2
+    const zy = sy + (size - sSize) / 2
     
-    ctx.drawImage(video, sx, sy, sWidth, sHeight, 0, 0, canvas.width, canvas.height)
+    ctx.drawImage(video, zx, zy, sSize, sSize, 0, 0, size, size)
   }
   
-  // Convert to Base64 JPEG string
   return canvas.toDataURL('image/jpeg', 0.85)
 }
 
@@ -208,7 +210,7 @@ defineExpose({
 .camera-preview-container {
   position: relative;
   width: 100%;
-  height: 100%;
+  aspect-ratio: 1 / 1; /* Force perfect 1:1 Square layout */
   background: #000;
   overflow: hidden;
 }
@@ -223,7 +225,7 @@ defineExpose({
 .video-feed {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: cover; /* crop the raw camera output to fill the 1:1 container */
   transition: transform 0.1s ease-out;
 }
 
@@ -242,7 +244,7 @@ defineExpose({
   border: 1px solid var(--border-cyan);
   padding: 16px 8px;
   border-radius: 4px;
-  pointer-events: auto; /* enable touch/click inside the HUD overlay */
+  pointer-events: auto;
   box-shadow: 0 0 10px rgba(0, 255, 255, 0.1);
   width: 44px;
 
@@ -271,7 +273,6 @@ defineExpose({
     cursor: pointer;
     margin: 0;
     
-    // Custom slider styling to look tactical
     &::-webkit-slider-runnable-track {
       background: rgba(0, 255, 255, 0.15);
       height: 3px;
@@ -283,7 +284,7 @@ defineExpose({
       border: 1px solid #000;
       width: 10px;
       height: 10px;
-      border-radius: 0; /* sharp square thumb */
+      border-radius: 0;
       margin-top: -4px;
       box-shadow: 0 0 6px var(--neon-cyan);
     }

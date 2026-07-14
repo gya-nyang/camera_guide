@@ -1,7 +1,11 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { computed } from 'vue'
 
 const props = defineProps({
+  isOpen: {
+    type: Boolean,
+    default: false
+  },
   feedback: {
     type: String,
     default: ''
@@ -13,32 +17,15 @@ const props = defineProps({
   capturedImage: {
     type: String,
     default: ''
-  },
-  apiKey: {
-    type: String,
-    default: ''
   }
 })
 
-const emit = defineEmits(['update:apiKey', 'analyze'])
-
-const showSettings = ref(false)
-const localKey = ref(props.apiKey)
-
-watch(() => props.apiKey, (newVal) => {
-  localKey.value = newVal
-})
-
-const saveApiKey = () => {
-  emit('update:apiKey', localKey.value)
-  showSettings.value = false
-}
+const emit = defineEmits(['close'])
 
 // Parse exactly 3 bullet points from Gemini response
 const parsedFeedback = computed(() => {
   if (!props.feedback) return []
   
-  // Clean markdown bolding and bullet markers
   return props.feedback
     .split(/\r?\n/)
     .map(line => line.trim())
@@ -50,139 +37,176 @@ const parsedFeedback = computed(() => {
     .filter(line => line.length > 0)
     .slice(0, 3) // Limit to exactly 3 bullet points
 })
-
-const hasApiKey = computed(() => {
-  return props.apiKey && props.apiKey.trim().length > 0
-})
 </script>
 
 <template>
-  <div class="feedback-panel-container tactical-panel" :class="{ 'level': hasApiKey && !analyzing }">
-    <!-- Top Header status bar -->
-    <div class="panel-header">
-      <div class="status-indicator">
-        <span class="pulse-dot" :class="{ 'red': !hasApiKey, 'green': hasApiKey && !analyzing, 'cyan': analyzing }"></span>
-        <span class="status-text">
-          {{ analyzing ? 'PROCESSING FRAME...' : (hasApiKey ? 'A.I. TUTOR READY' : 'NO API KEY DETECTED') }}
-        </span>
-      </div>
-      <button class="settings-toggle-btn" @click="showSettings = !showSettings">
-        {{ showSettings ? '[ CLOSE ]' : '[ KEY CONFIG ]' }}
-      </button>
-    </div>
+  <Transition name="fade">
+    <div v-if="isOpen" class="modal-backdrop">
+      <div class="modal-content-wrap tactical-panel" :class="{ 'level': !analyzing }">
+        <!-- Mecha bracket corners inside the modal -->
+        <div class="hud-bracket top-left"></div>
+        <div class="hud-bracket top-right"></div>
+        <div class="hud-bracket bottom-left"></div>
+        <div class="hud-bracket bottom-right"></div>
 
-    <!-- API Key settings view -->
-    <div v-if="showSettings" class="settings-block">
-      <div class="settings-title">GEMINI SDK CALIBRATION</div>
-      <p class="settings-desc">
-        Enter your Gemini API key from Google AI Studio. The key is stored locally in your browser.
-      </p>
-      <div class="input-group">
-        <input
-          v-model="localKey"
-          type="password"
-          placeholder="AIzaSy..."
-          class="input-tactical"
-        />
-        <button class="btn-tactical success" @click="saveApiKey">SAVE</button>
-      </div>
-    </div>
-
-    <!-- Main Content Area -->
-    <div class="panel-body" v-else>
-      <!-- Analyzing state (Mechanical tactile loader) -->
-      <div v-if="analyzing" class="analyzing-state">
-        <div class="radar-box">
-          <div class="radar-line"></div>
-          <div class="radar-circle circle-1"></div>
-          <div class="radar-circle circle-2"></div>
-        </div>
-        <div class="loading-console">
-          <div class="log-line">> EXTRACTING BITMAP FROM FRAME...</div>
-          <div class="log-line">> ESTABLISHING CONNECTION TO GEMINI-2.5-FLASH...</div>
-          <div class="log-line">> ANALYZING COMPOSITION TELEMETRY...</div>
-          <div class="log-line blink-line">> PROCESSING REAL-TIME feedback...</div>
-        </div>
-      </div>
-
-      <!-- Static state when no analysis yet -->
-      <div v-else-if="!feedback" class="empty-state">
-        <div class="empty-icon">📷</div>
-        <p class="empty-desc">
-          Aim at a subject, align the leveler, and tap <strong>ANALYZE FRAME</strong> to receive professional feedback on composition and lighting.
-        </p>
-        <div v-if="!hasApiKey" class="warning-box">
-          [!] SETUP REQUIRED: Click KEY CONFIG above to connect your Gemini API Key before starting analysis.
-        </div>
-      </div>
-
-      <!-- Display results state -->
-      <div v-else class="results-state">
-        <!-- Captured preview image thumbnail with scanning line overlay -->
-        <div v-if="capturedImage" class="thumbnail-wrapper">
-          <img :src="capturedImage" alt="Captured Frame" class="captured-thumbnail" />
-          <div class="scanner-laser"></div>
-          <span class="thumbnail-tag">LAST CAPTURE</span>
+        <!-- Modal Header -->
+        <div class="modal-header">
+          <div class="status-indicator">
+            <span class="pulse-dot" :class="{ 'cyan': analyzing, 'green': !analyzing }"></span>
+            <span class="status-text">
+              {{ analyzing ? 'CALCULATING TELEMETRY...' : 'DIAGNOSTIC REPORT' }}
+            </span>
+          </div>
+          <button class="close-top-btn" @click="emit('close')" :disabled="analyzing">✕</button>
         </div>
 
-        <!-- Diagnostic Feedback screen -->
-        <div class="terminal-feedback">
-          <div class="terminal-title">DIAGNOSTIC REPORT:</div>
+        <!-- Modal Body -->
+        <div class="modal-body">
           
-          <div class="feedback-list" v-if="parsedFeedback.length > 0">
-            <div class="feedback-item composition">
-              <span class="item-tag">[구도와 프레이밍]</span>
-              <p class="item-text">{{ parsedFeedback[0] }}</p>
+          <!-- Analyzing state (Mechanical tactile loader) -->
+          <div v-if="analyzing" class="analyzing-state">
+            <div class="radar-box">
+              <div class="radar-line"></div>
+              <div class="radar-circle circle-1"></div>
+              <div class="radar-circle circle-2"></div>
             </div>
-            
-            <div class="feedback-item lighting" v-if="parsedFeedback[1]">
-              <span class="item-tag">[조명과 노출]</span>
-              <p class="item-text">{{ parsedFeedback[1] }}</p>
-            </div>
-            
-            <div class="feedback-item action" v-if="parsedFeedback[2]">
-              <span class="item-tag">[실행 가이드]</span>
-              <p class="item-text text-green">{{ parsedFeedback[2] }}</p>
+            <div class="loading-console">
+              <div class="log-line">> CAPTURED SQUARE FRAME (1:1)...</div>
+              <div class="log-line">> SERIALIZING BITMAP TO BASE64...</div>
+              <div class="log-line">> UPLOADING TO GEMINI-2.5-FLASH...</div>
+              <div class="log-line blink-line">> COMPILING photography GUIDES...</div>
             </div>
           </div>
-          
-          <!-- Fallback if parsing fails to get clean bullets -->
-          <div v-else class="raw-feedback">
-            {{ feedback }}
+
+          <!-- Display results state -->
+          <div v-else class="results-state">
+            <!-- Captured square preview image thumbnail with scanning line overlay -->
+            <div v-if="capturedImage" class="thumbnail-wrapper">
+              <img :src="capturedImage" alt="Captured Frame" class="captured-thumbnail" />
+              <div class="scanner-laser"></div>
+              <span class="thumbnail-tag">SQUARE CAPTURE (1:1)</span>
+            </div>
+
+            <!-- Diagnostic Feedback screen -->
+            <div class="terminal-feedback">
+              <div class="feedback-list" v-if="parsedFeedback.length > 0">
+                <div class="feedback-item composition">
+                  <span class="item-tag">[구도와 프레이밍]</span>
+                  <p class="item-text">{{ parsedFeedback[0] }}</p>
+                </div>
+                
+                <div class="feedback-item lighting" v-if="parsedFeedback[1]">
+                  <span class="item-tag">[조명과 노출]</span>
+                  <p class="item-text">{{ parsedFeedback[1] }}</p>
+                </div>
+                
+                <div class="feedback-item action" v-if="parsedFeedback[2]">
+                  <span class="item-tag">[실행 가이드]</span>
+                  <p class="item-text text-green">{{ parsedFeedback[2] }}</p>
+                </div>
+              </div>
+              
+              <!-- Fallback if parsing fails to get clean bullets -->
+              <div v-else class="raw-feedback">
+                {{ feedback }}
+              </div>
+            </div>
           </div>
+
+        </div>
+
+        <!-- Modal Footer -->
+        <div class="modal-footer">
+          <button 
+            class="btn-tactical action-btn" 
+            :class="{ 'success': !analyzing }" 
+            :disabled="analyzing"
+            @click="emit('close')"
+          >
+            {{ analyzing ? 'ANALYZING FEED...' : 'DISMISS REPORT' }}
+          </button>
         </div>
       </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <style lang="scss" scoped>
-.feedback-panel-container {
-  padding: 15px;
-  border-radius: 4px;
-  min-height: 190px;
-  display: flex;
-  flex-direction: column;
-  transition: all 0.3s ease;
-  overflow: hidden;
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.25s ease;
 }
 
-.panel-header {
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+/* Modal Overlay */
+.modal-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background: rgba(5, 8, 17, 0.85);
+  backdrop-filter: blur(8px);
+  z-index: 1000;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.modal-content-wrap {
+  width: 90%;
+  max-width: 440px;
+  background: var(--bg-panel-trans);
+  border: 1px solid var(--border-cyan);
+  border-radius: 4px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 0 30px rgba(0, 255, 255, 0.15);
+  overflow: hidden;
+  
+  &.level {
+    border-color: rgba(57, 255, 20, 0.4);
+    box-shadow: 0 0 30px rgba(57, 255, 20, 0.15);
+  }
+}
+
+/* Inner mecha HUD brackets */
+.hud-bracket {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-color: var(--neon-cyan);
+  border-style: solid;
+  pointer-events: none;
+  z-index: 10;
+
+  &.top-left { top: 10px; left: 10px; border-width: 2px 0 0 2px; }
+  &.top-right { top: 10px; right: 10px; border-width: 2px 2px 0 0; }
+  &.bottom-left { bottom: 10px; left: 10px; border-width: 0 0 2px 2px; }
+  &.bottom-right { bottom: 10px; right: 10px; border-width: 0 2px 2px 0; }
+}
+
+.modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   border-bottom: 1px solid rgba(0, 255, 255, 0.15);
-  padding-bottom: 8px;
-  margin-bottom: 12px;
+  padding: 14px 18px;
 }
 
 .status-indicator {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: bold;
-  letter-spacing: 0.5px;
+  letter-spacing: 1px;
 }
 
 .pulse-dot {
@@ -190,17 +214,10 @@ const hasApiKey = computed(() => {
   height: 8px;
   border-radius: 50%;
   
-  &.red {
-    background: var(--neon-red);
-    box-shadow: 0 0 8px var(--neon-red);
-  }
-  
   &.green {
     background: var(--neon-green);
     box-shadow: 0 0 8px var(--neon-green);
-    animation: normalPulse 2s infinite;
   }
-  
   &.cyan {
     background: var(--neon-cyan);
     box-shadow: 0 0 8px var(--neon-cyan);
@@ -214,79 +231,28 @@ const hasApiKey = computed(() => {
   100% { opacity: 0.6; }
 }
 
-.settings-toggle-btn {
+.close-top-btn {
   background: none;
   border: none;
   color: var(--text-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 14px;
   cursor: pointer;
   
   &:hover {
     color: var(--neon-cyan);
   }
-}
-
-.settings-block {
-  padding: 10px 0;
   
-  .settings-title {
-    font-size: 13px;
-    color: var(--neon-cyan);
-    margin-bottom: 6px;
-    letter-spacing: 1px;
-  }
-  
-  .settings-desc {
-    font-size: 11px;
-    color: var(--text-muted);
-    margin-bottom: 12px;
-    line-height: 1.4;
-  }
-  
-  .input-group {
-    display: flex;
-    gap: 8px;
+  &:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
   }
 }
 
-.panel-body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-
-/* Empty State */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 15px 5px;
-  text-align: center;
-}
-
-.empty-icon {
-  font-size: 26px;
-  margin-bottom: 10px;
-  opacity: 0.65;
-}
-
-.empty-desc {
-  font-size: 11px;
-  color: var(--text-muted);
-  line-height: 1.6;
-}
-
-.warning-box {
-  margin-top: 12px;
-  padding: 8px;
-  background: rgba(255, 51, 102, 0.08);
-  border: 1px dashed var(--neon-red);
-  color: var(--neon-red);
-  font-size: 9px;
-  border-radius: 2px;
-  line-height: 1.4;
+.modal-body {
+  padding: 20px 18px;
+  max-height: 60vh;
+  overflow-y: auto;
 }
 
 /* Analyzing State */
@@ -294,7 +260,7 @@ const hasApiKey = computed(() => {
   display: flex;
   gap: 15px;
   align-items: center;
-  padding: 10px 5px;
+  padding: 10px 0;
 }
 
 .radar-box {
@@ -307,6 +273,7 @@ const hasApiKey = computed(() => {
   justify-content: center;
   align-items: center;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .radar-line {
@@ -340,13 +307,8 @@ const hasApiKey = computed(() => {
   }
 }
 
-@keyframes rotateCW {
-  to { transform: rotate(360deg); }
-}
-
-@keyframes rotateCCW {
-  to { transform: rotate(-360deg); }
-}
+@keyframes rotateCW { to { transform: rotate(360deg); } }
+@keyframes rotateCCW { to { transform: rotate(-360deg); } }
 
 .loading-console {
   flex: 1;
@@ -368,40 +330,30 @@ const hasApiKey = computed(() => {
   animation: txtBlink 1s step-end infinite;
 }
 
-@keyframes txtBlink {
-  50% { opacity: 0.3; }
-}
+@keyframes txtBlink { 50% { opacity: 0.3; } }
 
 /* Results State */
 .results-state {
   display: flex;
-  gap: 15px;
-  
-  @media (max-width: 480px) {
-    flex-direction: column;
-  }
+  flex-direction: column;
+  gap: 20px;
 }
 
 .thumbnail-wrapper {
   position: relative;
-  width: 110px;
-  height: 110px;
+  width: 100%;
+  aspect-ratio: 1 / 1;
   border: 1px solid var(--border-cyan);
   border-radius: 2px;
   overflow: hidden;
-  flex-shrink: 0;
-  
-  @media (max-width: 480px) {
-    width: 100%;
-    height: 90px;
-  }
+  background: #000;
 }
 
 .captured-thumbnail {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.8;
+  opacity: 0.85;
 }
 
 .scanner-laser {
@@ -412,7 +364,7 @@ const hasApiKey = computed(() => {
   box-shadow: 0 0 6px var(--neon-green);
   top: 0;
   left: 0;
-  animation: laserScan 2.5s ease-in-out infinite;
+  animation: laserScan 3s ease-in-out infinite;
 }
 
 @keyframes laserScan {
@@ -423,41 +375,33 @@ const hasApiKey = computed(() => {
 
 .thumbnail-tag {
   position: absolute;
-  bottom: 2px;
-  left: 2px;
+  bottom: 6px;
+  left: 6px;
   background: rgba(5, 8, 17, 0.85);
-  font-size: 8px;
-  padding: 1px 4px;
+  font-size: 9px;
+  padding: 2px 6px;
   border: 1px solid var(--border-cyan);
   color: var(--neon-cyan);
+  letter-spacing: 0.5px;
 }
 
 .terminal-feedback {
-  flex: 1;
   display: flex;
   flex-direction: column;
-}
-
-.terminal-title {
-  font-size: 10px;
-  letter-spacing: 1px;
-  color: var(--neon-cyan);
-  margin-bottom: 6px;
-  text-transform: uppercase;
 }
 
 .feedback-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
 .feedback-item {
   border-left: 2px solid var(--neon-cyan);
-  padding-left: 8px;
+  padding-left: 10px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   
   &.action {
     border-color: var(--neon-green);
@@ -465,14 +409,14 @@ const hasApiKey = computed(() => {
 }
 
 .item-tag {
-  font-size: 9px;
+  font-size: 10px;
   color: var(--text-muted);
   font-weight: bold;
 }
 
 .item-text {
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.5;
   color: var(--text-primary);
 }
 
@@ -481,8 +425,19 @@ const hasApiKey = computed(() => {
 }
 
 .raw-feedback {
-  font-size: 11px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.6;
   white-space: pre-wrap;
+}
+
+.modal-footer {
+  border-top: 1px solid rgba(0, 255, 255, 0.15);
+  padding: 14px 18px;
+  display: flex;
+  justify-content: center;
+}
+
+.action-btn {
+  width: 100%;
 }
 </style>
