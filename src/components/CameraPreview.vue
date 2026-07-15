@@ -1,6 +1,25 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
 
+const props = defineProps({
+  traceModeActive: {
+    type: Boolean,
+    default: false
+  },
+  masterpieceImage: {
+    type: String,
+    default: ''
+  },
+  traceOpacity: {
+    type: Number,
+    default: 0.35
+  },
+  traceBlendMode: {
+    type: String,
+    default: 'normal'
+  }
+})
+
 const videoRef = ref(null)
 const loading = ref(true)
 const error = ref(null)
@@ -185,6 +204,16 @@ defineExpose({
         class="video-feed"
         :style="!hasHardwareZoom ? { transform: `scale(${zoomVal})`, transformOrigin: 'center center' } : {}"
       ></video>
+
+      <!-- Overlay masterpiece trace reference -->
+      <div
+        v-if="traceModeActive && masterpieceImage"
+        class="trace-overlay"
+        :class="['blend-' + traceBlendMode]"
+        :style="{ opacity: traceOpacity }"
+      >
+        <img :src="masterpieceImage" alt="Masterpiece Trace" class="trace-image" />
+      </div>
     </div>
 
     <!-- Zoom HUD Controls (Floating overlays on the right side) -->
@@ -371,5 +400,38 @@ defineExpose({
   font-size: 12px;
   letter-spacing: 0.5px;
   line-height: 1.6;
+}
+
+/* Trace Overlay Styling */
+.trace-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none; /* Let clicks pass through to zoom slider and canvas */
+  z-index: 2;
+  transition: opacity 0.2s ease;
+
+  .trace-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  &.blend-normal {
+    mix-blend-mode: normal;
+  }
+
+  &.blend-difference {
+    mix-blend-mode: difference;
+    filter: brightness(1.5) contrast(1.2);
+  }
+
+  &.blend-blueprint {
+    mix-blend-mode: screen;
+    // Glowing cyan HUD filter
+    filter: invert(1) sepia(1) saturate(8) hue-rotate(190deg) brightness(1.2) contrast(1.5);
+  }
 }
 </style>

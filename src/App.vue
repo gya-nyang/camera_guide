@@ -1,16 +1,25 @@
 <script setup>
 import { ref, onMounted } from 'vue'
-import { GoogleGenerativeAI } from '@google/generative-ai'
 import CameraPreview from './components/CameraPreview.vue'
 import TelemetryOverlay from './components/TelemetryOverlay.vue'
 import FeedbackPanel from './components/FeedbackPanel.vue'
+import { analyzePhoto, generateImage } from './services/ai'
 
 const cameraPreview = ref(null)
 const apiKey = ref('')
 const tempApiKey = ref('')
 const capturedImage = ref('')
-const feedback = ref('')
 const analyzing = ref(false)
+
+// Pivot states: masterpiece and tracing mode
+const generatingImage = ref(false)
+const masterpieceImage = ref('')
+const analysisResult = ref(null)
+const statusLogs = ref([])
+
+const traceModeActive = ref(false)
+const traceOpacity = ref(0.35)
+const traceBlendMode = ref('normal')
 
 // Modal display controls
 const modalOpen = ref(false)
@@ -33,17 +42,6 @@ const saveApiKey = () => {
   showSettings.value = false
 }
 
-// Convert base64 data to GenAI inline part
-const base64ToGenerativePart = (base64Str, mimeType) => {
-  const rawBase64 = base64Str.split(',')[1]
-  return {
-    inlineData: {
-      data: rawBase64,
-      mimeType
-    }
-  }
-}
-
 const analyzeFrame = async () => {
   if (!apiKey.value) {
     showSettings.value = true
@@ -59,41 +57,77 @@ const analyzeFrame = async () => {
 
   capturedImage.value = frameData
   analyzing.value = true
-  feedback.value = ''
-  modalOpen.value = true // Open the modal immediately to show loading scan
+  generatingImage.value = true
+  analysisResult.value = null
+  masterpieceImage.value = ''
+  
+  // Set up loader sequence logs
+  statusLogs.value = [
+    { text: '> CAPTURED SQUARE FRAME (1:1)...', status: 'done' },
+    { text: '> SERIALIZING BITMAP TO BASE64...', status: 'done' },
+    { text: '> ANALYZING SCENE COMPOSITION (GEMINI)...', status: 'active' }
+  ]
+  modalOpen.value = true
 
   try {
-    const genAI = new GoogleGenerativeAI(apiKey.value)
-    // Initialize gemini-2.5-flash
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' })
-
-    const systemPrompt = `You are an expert professional photographer and composition mentor. 
-Analyze the provided image frame taken by the user and give constructive feedback in exactly 3 short bullet points (Korean language).
-Focus heavily on:
-1. Composition & Framing (Rule of thirds, leading lines, head room)
-2. Lighting & Exposure (Backlight issues, harsh shadows, contrast)
-3. Actionable Next Step (e.g., "Step 1 meter forward", "Tilt the camera up slightly to catch the horizon")
-
-Keep the tone supportive but sharp, actionable, and concise. Avoid generic fluff.`
-
-    const imagePart = base64ToGenerativePart(frameData, 'image/jpeg')
-
-    const result = await model.generateContent([systemPrompt, imagePart])
-    const responseText = result.response.text()
-
-    feedback.value = responseText
-  } catch (error) {
-    console.error('Gemini API call failed:', error)
-    feedback.value = `[SYS_ERROR]: ANALYSIS FAILED.\n${error.message || 'Check network connection or API key validity.'}`
-  } finally {
+    // 1. Analyze user photo
+    const result = await analyzePhoto(frameData, apiKey.value)
+    analysisResult.value = result
+    
+    statusLogs.value[2].status = 'done'
+    statusLogs.value.push({ text: '> ANALYSIS LOGGED SUCCESSFULLY.', status: 'done' })
+    statusLogs.value.push({ text: '> RE-IMAGINING MASTERPIECE SCENE (IMAGEN)...', status: 'active' })
+    
+    // Stop gemini analyzing indicator
     analyzing.value = false
+
+    // 2. Generate optimized masterpiece image
+    const imageUrl = await generateImage(result.imageGenPrompt)
+    masterpieceImage.value = imageUrl
+    
+    statusLogs.value[4].status = 'done'
+    statusLogs.value.push({ text: '> MASTERPIECE COMPILED. CALIBRATION STEPS ACQUIRED.', status: 'done' })
+    generatingImage.value = false
+  } catch (error) {
+    console.error('AI Processing Pipeline failure:', error)
+    
+    // Update active log to show error
+    const activeLog = statusLogs.value.find(log => log.status === 'active')
+    if (activeLog) {
+      activeLog.status = 'error'
+      activeLog.text = `[SYS_ERROR] PIPELINE INTERRUPTED.`
+    }
+    
+    statusLogs.value.push({ 
+      text: `> ERROR DETAIL: ${error.message || 'Check connection or key calibration'}`, 
+      status: 'error' 
+    })
+    
+    analysisResult.value = {
+      compositionAnalysis: `[시스템 오류]: 분석 또는 이미지 생성을 완료하지 못했습니다.\n${error.message || '네트워크 상태와 API 키 유효성을 점검하십시오.'}`,
+      imageGenPrompt: '',
+      sketchGuidelines: '시스템 오류 발생. 가이드 동기화 실패.'
+    }
+    analyzing.value = false
+    generatingImage.value = false
   }
 }
 
 const closeModal = () => {
   modalOpen.value = false
-  feedback.value = ''
   capturedImage.value = ''
+  masterpieceImage.value = ''
+  analysisResult.value = null
+  statusLogs.value = []
+}
+
+const activateTrace = () => {
+  modalOpen.value = false
+  traceModeActive.value = true
+}
+
+const deactivateTrace = () => {
+  traceModeActive.value = false
 }
 </script>
 
@@ -122,14 +156,26 @@ const closeModal = () => {
 
     <!-- Main Viewfinder Section (Locked to 1:1 Square aspect ratio) -->
     <main class="viewfinder-section">
-      <CameraPreview ref="cameraPreview" />
+      <CameraPreview
+        ref="cameraPreview"
+        :trace-mode-active="traceModeActive"
+        :masterpiece-image="masterpieceImage"
+        :trace-opacity="traceOpacity"
+        :trace-blend-mode="traceBlendMode"
+      />
       <TelemetryOverlay />
+      
+      <!-- Viewfinder HUD link indicator when trace mode is on -->
+      <div v-if="traceModeActive" class="trace-hud-warning-badge">
+        <span class="warning-dot"></span>
+        TRACING LINK ACTIVE
+      </div>
     </main>
 
     <!-- Interactive Dashboard Footer (Always visible below the square video) -->
     <footer class="cockpit-dashboard">
       <!-- Status Readout Header -->
-      <div class="status-panel tactical-panel">
+      <div v-if="!traceModeActive" class="status-panel tactical-panel">
         <div class="readout-group">
           <div class="readout-item">
             <span class="readout-label">SYSTEM_CORE:</span>
@@ -149,7 +195,7 @@ const closeModal = () => {
       </div>
 
       <!-- Config panel (shown inline if key is missing or key config toggled) -->
-      <div v-if="showSettings || !apiKey" class="settings-inline-panel tactical-panel">
+      <div v-if="!traceModeActive && (showSettings || !apiKey)" class="settings-inline-panel tactical-panel">
         <div class="settings-title">GEMINI SDK CALIBRATION</div>
         <p class="settings-desc">
           Input your Gemini API key from Google AI Studio. Stored locally in sandbox.
@@ -167,7 +213,58 @@ const closeModal = () => {
 
       <!-- Main Action Controls (Always immediately visible) -->
       <div class="dashboard-controls">
+        <!-- Trace mode cockpit controller panel -->
+        <div v-if="traceModeActive" class="trace-cockpit-panel">
+          <div class="trace-info-hud tactical-panel">
+            <div class="trace-hud-left">
+              <div class="trace-status-title glitch-text">◆ REFERENCE LINK ACTIVE ◆</div>
+              <div class="trace-hud-desc">{{ analysisResult?.sketchGuidelines || '구도를 맞춰보세요' }}</div>
+            </div>
+            <div class="trace-reference-mini" v-if="masterpieceImage">
+              <img :src="masterpieceImage" alt="Masterpiece reference" />
+              <div class="mini-tag">REF</div>
+            </div>
+          </div>
+
+          <div class="trace-adjustments tactical-panel">
+            <div class="slider-group">
+              <label class="slider-label">
+                <span>HUD OVERLAY OPACITY:</span>
+                <span class="slider-value text-cyan">{{ Math.round(traceOpacity * 100) }}%</span>
+              </label>
+              <input 
+                type="range" 
+                min="0.1" 
+                max="0.9" 
+                step="0.05" 
+                v-model.number="traceOpacity" 
+                class="tactical-slider" 
+              />
+            </div>
+
+            <div class="blend-group">
+              <span class="blend-label">HUD RENDER MODE:</span>
+              <div class="btn-group-tactical">
+                <button 
+                  v-for="mode in ['normal', 'blueprint', 'difference']" 
+                  :key="mode"
+                  :class="['btn-tactical-small', { 'active': traceBlendMode === mode }]"
+                  @click="traceBlendMode = mode"
+                >
+                  {{ mode.toUpperCase() }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <button class="btn-tactical danger action-btn exit-trace-btn" @click="deactivateTrace">
+            [ EXIT TRACE MODE ]
+          </button>
+        </div>
+
+        <!-- Normal control button -->
         <button
+          v-else
           class="btn-tactical action-btn"
           :class="{ 'success': apiKey && !analyzing }"
           :disabled="analyzing || !apiKey"
@@ -182,10 +279,14 @@ const closeModal = () => {
     <!-- Feedback Modal Panel -->
     <FeedbackPanel
       :is-open="modalOpen"
-      :feedback="feedback"
       :analyzing="analyzing"
+      :generating-image="generatingImage"
       :captured-image="capturedImage"
+      :masterpiece-image="masterpieceImage"
+      :analysis-result="analysisResult"
+      :status-logs="statusLogs"
       @close="closeModal"
+      @startTrace="activateTrace"
     />
   </div>
 </template>
@@ -366,5 +467,189 @@ const closeModal = () => {
     font-size: 16px;
     font-weight: bold;
   }
+}
+
+/* Trace Mode Cockpit Dashboard Styles */
+.trace-hud-warning-badge {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  z-index: 15;
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  color: var(--neon-cyan);
+  background: rgba(5, 8, 17, 0.85);
+  border: 1px solid var(--border-cyan);
+  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 2px;
+  box-shadow: 0 0 8px rgba(0, 255, 255, 0.2);
+  animation: traceBlink 1.5s step-end infinite;
+
+  .warning-dot {
+    width: 6px;
+    height: 6px;
+    background: var(--neon-cyan);
+    box-shadow: 0 0 6px var(--neon-cyan);
+    border-radius: 50%;
+    display: inline-block;
+  }
+}
+
+@keyframes traceBlink {
+  50% { opacity: 0.4; }
+}
+
+.trace-cockpit-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 360px;
+  animation: slideUp 0.3s ease-out;
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.trace-info-hud {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 2px;
+  border-color: var(--border-cyan);
+  
+  .trace-hud-left {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+    text-align: left;
+    padding-right: 10px;
+  }
+  
+  .trace-status-title {
+    font-size: 11px;
+    color: var(--neon-cyan);
+    font-weight: bold;
+    letter-spacing: 0.5px;
+    text-shadow: 0 0 4px var(--neon-cyan);
+  }
+  
+  .trace-hud-desc {
+    font-size: 10px;
+    color: var(--text-primary);
+    line-height: 1.3;
+  }
+  
+  .trace-reference-mini {
+    position: relative;
+    width: 42px;
+    height: 42px;
+    border: 1px solid var(--border-cyan);
+    border-radius: 2px;
+    overflow: hidden;
+    flex-shrink: 0;
+    
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    
+    .mini-tag {
+      position: absolute;
+      bottom: 0;
+      right: 0;
+      font-size: 7px;
+      font-weight: bold;
+      background: rgba(0, 0, 0, 0.85);
+      color: var(--neon-cyan);
+      padding: 0 2px;
+      border-top-left-radius: 2px;
+      border-left: 1px solid var(--border-cyan);
+      border-top: 1px solid var(--border-cyan);
+    }
+  }
+}
+
+.trace-adjustments {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 2px;
+  border-color: var(--border-cyan);
+  
+  .slider-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  
+  .slider-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--text-muted);
+    font-weight: bold;
+  }
+  
+  .tactical-slider {
+    width: 100%;
+    accent-color: var(--neon-cyan);
+    height: 4px;
+    background: rgba(0, 255, 255, 0.15);
+    border: 1px solid rgba(0, 255, 255, 0.3);
+    outline: none;
+    cursor: pointer;
+  }
+  
+  .blend-group {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10px;
+    color: var(--text-muted);
+    font-weight: bold;
+  }
+  
+  .btn-group-tactical {
+    display: flex;
+    gap: 4px;
+  }
+  
+  .btn-tactical-small {
+    font-size: 8px;
+    padding: 3px 6px;
+    background: rgba(0, 255, 255, 0.05);
+    border: 1px solid var(--border-cyan);
+    color: var(--text-muted);
+    cursor: pointer;
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+    transition: all 0.15s ease;
+    
+    &.active {
+      background: rgba(0, 255, 255, 0.2);
+      border-color: var(--neon-cyan);
+      color: var(--neon-cyan);
+      text-shadow: 0 0 4px var(--neon-cyan);
+    }
+    
+    &:hover {
+      color: var(--neon-cyan);
+      border-color: var(--neon-cyan);
+    }
+  }
+}
+
+.exit-trace-btn {
+  box-shadow: 0 0 10px rgba(255, 51, 102, 0.15);
 }
 </style>

@@ -1,32 +1,44 @@
 <script setup>
-import { computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 
 const props = defineProps({
   isOpen: {
     type: Boolean,
     default: false
   },
-  feedback: {
-    type: String,
-    default: ''
-  },
   analyzing: {
+    type: Boolean,
+    default: false
+  },
+  generatingImage: {
     type: Boolean,
     default: false
   },
   capturedImage: {
     type: String,
     default: ''
+  },
+  masterpieceImage: {
+    type: String,
+    default: ''
+  },
+  analysisResult: {
+    type: Object,
+    default: null
+  },
+  statusLogs: {
+    type: Array,
+    default: () => []
   }
 })
 
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'startTrace'])
 
-// Parse exactly 3 bullet points from Gemini response
-const parsedFeedback = computed(() => {
-  if (!props.feedback) return []
+// Parse exactly 2 bullet points from compositionAnalysis for display
+const parsedAnalysis = computed(() => {
+  if (!props.analysisResult?.compositionAnalysis) return []
   
-  return props.feedback
+  return props.analysisResult.compositionAnalysis
     .split(/\r?\n/)
     .map(line => line.trim())
     .filter(line => line.length > 0)
@@ -35,14 +47,50 @@ const parsedFeedback = computed(() => {
       return line.replace(/^[\*\-\d\.\s]+/, '')
     })
     .filter(line => line.length > 0)
-    .slice(0, 3) // Limit to exactly 3 bullet points
+    .slice(0, 2) // Limit to 2 points, 3rd is guidelines
+})
+
+// Before/After comparison sliding code
+const clipPercent = ref(50)
+const isDragging = ref(false)
+const comparisonRef = ref(null)
+
+const startDrag = (event) => {
+  isDragging.value = true
+  onDrag(event)
+}
+
+const stopDrag = () => {
+  isDragging.value = false
+}
+
+const onDrag = (event) => {
+  if (!isDragging.value || !comparisonRef.value) return
+  
+  const rect = comparisonRef.value.getBoundingClientRect()
+  const clientX = event.touches ? event.touches[0].clientX : event.clientX
+  const x = clientX - rect.left
+  let percent = (x / rect.width) * 100
+  if (percent < 0) percent = 0
+  if (percent > 100) percent = 100
+  clipPercent.value = percent
+}
+
+onMounted(() => {
+  window.addEventListener('mouseup', stopDrag)
+  window.addEventListener('touchend', stopDrag)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('mouseup', stopDrag)
+  window.removeEventListener('touchend', stopDrag)
 })
 </script>
 
 <template>
   <Transition name="fade">
     <div v-if="isOpen" class="modal-backdrop">
-      <div class="modal-content-wrap tactical-panel" :class="{ 'level': !analyzing }">
+      <div class="modal-content-wrap tactical-panel" :class="{ 'level': !analyzing && !generatingImage }">
         <!-- Mecha bracket corners inside the modal -->
         <div class="hud-bracket top-left"></div>
         <div class="hud-bracket top-right"></div>
@@ -52,36 +100,70 @@ const parsedFeedback = computed(() => {
         <!-- Modal Header -->
         <div class="modal-header">
           <div class="status-indicator">
-            <span class="pulse-dot" :class="{ 'cyan': analyzing, 'green': !analyzing }"></span>
+            <span class="pulse-dot" :class="{ 'cyan': analyzing || generatingImage, 'green': !analyzing && !generatingImage }"></span>
             <span class="status-text">
-              {{ analyzing ? 'CALCULATING TELEMETRY...' : 'DIAGNOSTIC REPORT' }}
+              {{ (analyzing || generatingImage) ? 'CALCULATING TELEMETRY...' : 'DIAGNOSTIC REPORT' }}
             </span>
           </div>
-          <button class="close-top-btn" @click="emit('close')" :disabled="analyzing">✕</button>
+          <button class="close-top-btn" @click="emit('close')" :disabled="analyzing || generatingImage">✕</button>
         </div>
 
         <!-- Modal Body -->
         <div class="modal-body">
           
           <!-- Analyzing state (Mechanical tactile loader) -->
-          <div v-if="analyzing" class="analyzing-state">
+          <div v-if="analyzing || generatingImage" class="analyzing-state">
             <div class="radar-box">
               <div class="radar-line"></div>
               <div class="radar-circle circle-1"></div>
               <div class="radar-circle circle-2"></div>
             </div>
             <div class="loading-console">
-              <div class="log-line">> CAPTURED SQUARE FRAME (1:1)...</div>
-              <div class="log-line">> SERIALIZING BITMAP TO BASE64...</div>
-              <div class="log-line">> UPLOADING TO GEMINI-2.5-FLASH...</div>
-              <div class="log-line blink-line">> COMPILING photography GUIDES...</div>
+              <div 
+                v-for="(log, index) in statusLogs" 
+                :key="index"
+                :class="['log-line', { 'blink-line': log.status === 'active', 'text-red': log.status === 'error' }]"
+              >
+                {{ log.text }}
+              </div>
             </div>
           </div>
 
           <!-- Display results state -->
           <div v-else class="results-state">
-            <!-- Captured square preview image thumbnail with scanning line overlay -->
-            <div v-if="capturedImage" class="thumbnail-wrapper">
+            <!-- Sliding Before/After Comparison Card -->
+            <div 
+              v-if="capturedImage && masterpieceImage" 
+              class="comparison-container"
+              ref="comparisonRef"
+              @mousedown="startDrag"
+              @touchstart="startDrag"
+              @mousemove="onDrag"
+              @touchmove="onDrag"
+            >
+              <!-- After (Masterpiece) Image -->
+              <div class="image-after">
+                <img :src="masterpieceImage" alt="Masterpiece" />
+                <span class="image-label label-after">AI MASTERPIECE</span>
+              </div>
+
+              <!-- Before (Captured) Image -->
+              <div class="image-before" :style="{ clipPath: `polygon(0 0, ${clipPercent}% 0, ${clipPercent}% 100%, 0 100%)` }">
+                <img :src="capturedImage" alt="Original" />
+                <span class="image-label label-before">ORIGINAL</span>
+              </div>
+
+              <!-- Draggable Slider Handle -->
+              <div class="slider-divider" :style="{ left: clipPercent + '%' }">
+                <div class="slider-handle">
+                  <span class="handle-arrow">&#9664;</span>
+                  <span class="handle-arrow">&#9654;</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Fallback if images missing -->
+            <div v-else-if="capturedImage" class="thumbnail-wrapper">
               <img :src="capturedImage" alt="Captured Frame" class="captured-thumbnail" />
               <div class="scanner-laser"></div>
               <span class="thumbnail-tag">SQUARE CAPTURE (1:1)</span>
@@ -89,26 +171,26 @@ const parsedFeedback = computed(() => {
 
             <!-- Diagnostic Feedback screen -->
             <div class="terminal-feedback">
-              <div class="feedback-list" v-if="parsedFeedback.length > 0">
+              <div class="feedback-list" v-if="parsedAnalysis.length > 0">
                 <div class="feedback-item composition">
-                  <span class="item-tag">[구도와 프레이밍]</span>
-                  <p class="item-text">{{ parsedFeedback[0] }}</p>
+                  <span class="item-tag">[구도 분석]</span>
+                  <p class="item-text">{{ parsedAnalysis[0] }}</p>
                 </div>
                 
-                <div class="feedback-item lighting" v-if="parsedFeedback[1]">
-                  <span class="item-tag">[조명과 노출]</span>
-                  <p class="item-text">{{ parsedFeedback[1] }}</p>
+                <div class="feedback-item lighting" v-if="parsedAnalysis[1]">
+                  <span class="item-tag">[조명 및 피사체]</span>
+                  <p class="item-text">{{ parsedAnalysis[1] }}</p>
                 </div>
                 
-                <div class="feedback-item action" v-if="parsedFeedback[2]">
+                <div class="feedback-item action">
                   <span class="item-tag">[실행 가이드]</span>
-                  <p class="item-text text-green">{{ parsedFeedback[2] }}</p>
+                  <p class="item-text text-green">{{ analysisResult?.sketchGuidelines }}</p>
                 </div>
               </div>
               
-              <!-- Fallback if parsing fails to get clean bullets -->
+              <!-- Fallback if JSON missing / parsing fails -->
               <div v-else class="raw-feedback">
-                {{ feedback }}
+                {{ analysisResult?.compositionAnalysis || '분석 데이터를 읽을 수 없습니다.' }}
               </div>
             </div>
           </div>
@@ -117,14 +199,23 @@ const parsedFeedback = computed(() => {
 
         <!-- Modal Footer -->
         <div class="modal-footer">
-          <button 
-            class="btn-tactical action-btn" 
-            :class="{ 'success': !analyzing }" 
-            :disabled="analyzing"
-            @click="emit('close')"
-          >
-            {{ analyzing ? 'ANALYZING FEED...' : 'DISMISS REPORT' }}
-          </button>
+          <div class="footer-btn-group">
+            <button 
+              v-if="!analyzing && !generatingImage && masterpieceImage"
+              class="btn-tactical success trace-btn"
+              @click="emit('startTrace')"
+            >
+              ⊙ 구도 매칭하기 (TRACE MODE)
+            </button>
+            <button 
+              class="btn-tactical dismiss-btn" 
+              :class="{ 'success': !analyzing && !generatingImage && !masterpieceImage }" 
+              :disabled="analyzing || generatingImage"
+              @click="emit('close')"
+            >
+              {{ (analyzing || generatingImage) ? 'COMPILING FEED...' : 'DISMISS REPORT' }}
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -437,7 +528,116 @@ const parsedFeedback = computed(() => {
   justify-content: center;
 }
 
-.action-btn {
+.footer-btn-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   width: 100%;
+}
+
+.trace-btn {
+  width: 100%;
+  box-shadow: 0 0 10px rgba(57, 255, 20, 0.15);
+}
+
+.dismiss-btn {
+  width: 100%;
+}
+
+/* Before / After Comparison Styles */
+.comparison-container {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border: 1px solid var(--border-cyan);
+  border-radius: 2px;
+  overflow: hidden;
+  background: #000;
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: none; /* Prevent scrolling when dragging on mobile */
+}
+
+.image-after,
+.image-before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+  }
+}
+
+.image-before {
+  z-index: 2;
+}
+
+.image-after {
+  z-index: 1;
+}
+
+.slider-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--neon-cyan);
+  box-shadow: 0 0 8px var(--neon-cyan);
+  transform: translateX(-50%);
+  z-index: 10;
+  pointer-events: none;
+}
+
+.slider-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 32px;
+  height: 32px;
+  background: var(--bg-panel);
+  border: 2px solid var(--neon-cyan);
+  border-radius: 50%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  box-shadow: 0 0 10px rgba(0, 255, 255, 0.4);
+  padding-bottom: 7px;
+  
+  .handle-arrow {
+    font-size: 8px;
+    color: var(--neon-cyan);
+    line-height: 1;
+  }
+}
+
+.image-label {
+  position: absolute;
+  bottom: 6px;
+  background: rgba(5, 8, 17, 0.85);
+  font-size: 9px;
+  padding: 2px 6px;
+  letter-spacing: 0.5px;
+  z-index: 12;
+  
+  &.label-before {
+    left: 6px;
+    border: 1px solid var(--border-cyan);
+    color: var(--text-muted);
+  }
+  
+  &.label-after {
+    right: 6px;
+    border: 1px solid rgba(57, 255, 20, 0.4);
+    color: var(--neon-green);
+    text-shadow: 0 0 4px var(--neon-green);
+  }
 }
 </style>
