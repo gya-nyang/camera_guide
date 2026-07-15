@@ -270,3 +270,60 @@ body {
     background: var(--neon-cyan);
   }
 }
+
+/* Global Filter Utilities */
+.filter-none {
+  filter: none !important;
+}
+.filter-cyberpunk {
+  filter: hue-rotate(30deg) saturate(1.8) contrast(1.2) !important;
+}
+.filter-blueprint {
+  filter: invert(1) sepia(1) saturate(8) hue-rotate(190deg) brightness(1.2) contrast(1.5) !important;
+}
+.filter-grayscale {
+  filter: grayscale(1) contrast(1.2) !important;
+}
+.filter-vintage {
+  filter: sepia(0.6) contrast(0.9) brightness(1.05) !important;
+}
+.filter-high-contrast {
+  filter: contrast(1.6) brightness(0.95) !important;
+}
+
+/* Landscape Grid Layout Configuration */
+@media (min-width: 600px) and (orientation: landscape) {
+  .cockpit-container {
+    display: grid !important;
+    grid-template-areas:
+      "viewfinder header"
+      "viewfinder dashboard" !important;
+    grid-template-columns: minmax(auto, calc(100vh - 8px)) 1fr !important;
+    grid-template-rows: auto 1fr !important;
+    height: 100vh !important;
+    overflow: hidden !important;
+  }
+  
+  .cockpit-header {
+    grid-area: header !important;
+    border-bottom: 2px solid var(--border-cyan) !important;
+    border-left: 2px solid var(--border-cyan) !important;
+  }
+  
+  .viewfinder-section {
+    grid-area: viewfinder !important;
+    width: 100% !important;
+    height: 100% !important;
+    aspect-ratio: 1 / 1 !important;
+    border-bottom: none !important;
+    border-right: 2px solid var(--border-cyan) !important;
+  }
+  
+  .cockpit-dashboard {
+    grid-area: dashboard !important;
+    border-left: 2px solid var(--border-cyan) !important;
+    overflow-y: auto !important;
+    justify-content: flex-start !important;
+  }
+}
+

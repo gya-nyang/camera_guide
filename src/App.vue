@@ -20,6 +20,7 @@ const statusLogs = ref([])
 const traceModeActive = ref(false)
 const traceOpacity = ref(0.35)
 const traceBlendMode = ref('normal')
+const masterpieceFilter = ref('none')
 
 // Modal display controls
 const modalOpen = ref(false)
@@ -162,6 +163,7 @@ const deactivateTrace = () => {
         :masterpiece-image="masterpieceImage"
         :trace-opacity="traceOpacity"
         :trace-blend-mode="traceBlendMode"
+        :masterpiece-filter="masterpieceFilter"
       />
       <TelemetryOverlay />
       
@@ -221,7 +223,7 @@ const deactivateTrace = () => {
               <div class="trace-hud-desc">{{ analysisResult?.sketchGuidelines || '구도를 맞춰보세요' }}</div>
             </div>
             <div class="trace-reference-mini" v-if="masterpieceImage">
-              <img :src="masterpieceImage" alt="Masterpiece reference" />
+              <img :src="masterpieceImage" alt="Masterpiece reference" :class="'filter-' + masterpieceFilter" />
               <div class="mini-tag">REF</div>
             </div>
           </div>
@@ -255,6 +257,26 @@ const deactivateTrace = () => {
                 </button>
               </div>
             </div>
+
+            <div class="blend-group filter-select-group">
+              <span class="blend-label">HUD FILTER:</span>
+              <div class="btn-group-tactical filter-options-grid-mini">
+                <button 
+                  v-for="filter in [
+                    { id: 'none', name: 'ORIG' },
+                    { id: 'cyberpunk', name: 'CYBER' },
+                    { id: 'blueprint', name: 'PRINT' },
+                    { id: 'grayscale', name: 'MONO' },
+                    { id: 'vintage', name: 'VINT' }
+                  ]" 
+                  :key="filter.id"
+                  :class="['btn-tactical-small', { 'active': masterpieceFilter === filter.id }]"
+                  @click="masterpieceFilter = filter.id"
+                >
+                  {{ filter.name }}
+                </button>
+              </div>
+            </div>
           </div>
 
           <button class="btn-tactical danger action-btn exit-trace-btn" @click="deactivateTrace">
@@ -285,6 +307,8 @@ const deactivateTrace = () => {
       :masterpiece-image="masterpieceImage"
       :analysis-result="analysisResult"
       :status-logs="statusLogs"
+      :selected-filter="masterpieceFilter"
+      @updateFilter="val => masterpieceFilter = val"
       @close="closeModal"
       @startTrace="activateTrace"
     />
@@ -617,11 +641,23 @@ const deactivateTrace = () => {
     font-size: 10px;
     color: var(--text-muted);
     font-weight: bold;
+    
+    &.filter-select-group {
+      margin-top: 4px;
+    }
   }
   
   .btn-group-tactical {
     display: flex;
     gap: 4px;
+  }
+  
+  .filter-options-grid-mini {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    justify-content: flex-end;
+    max-width: 220px;
   }
   
   .btn-tactical-small {

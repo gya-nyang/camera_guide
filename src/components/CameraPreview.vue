@@ -17,6 +17,10 @@ const props = defineProps({
   traceBlendMode: {
     type: String,
     default: 'normal'
+  },
+  masterpieceFilter: {
+    type: String,
+    default: 'none'
   }
 })
 
@@ -128,6 +132,16 @@ const setZoom = async (val) => {
   }
 }
 
+const zoomIn = () => {
+  const newVal = Math.min(zoomMax.value, zoomVal.value + 0.2)
+  setZoom(newVal)
+}
+
+const zoomOut = () => {
+  const newVal = Math.max(zoomMin.value, zoomVal.value - 0.2)
+  setZoom(newVal)
+}
+
 const stopCamera = () => {
   if (localStream) {
     localStream.getTracks().forEach(track => track.stop())
@@ -212,12 +226,13 @@ defineExpose({
         :class="['blend-' + traceBlendMode]"
         :style="{ opacity: traceOpacity }"
       >
-        <img :src="masterpieceImage" alt="Masterpiece Trace" class="trace-image" />
+        <img :src="masterpieceImage" alt="Masterpiece Trace" class="trace-image" :class="'filter-' + masterpieceFilter" />
       </div>
     </div>
 
     <!-- Zoom HUD Controls (Floating overlays on the right side) -->
     <div v-if="!loading && !error" class="zoom-control-hud">
+      <button class="zoom-hud-btn" @click="zoomIn" title="Zoom In">+</button>
       <span class="zoom-readout">{{ zoomVal.toFixed(1) }}x</span>
       <div class="zoom-slider-container">
         <input
@@ -230,6 +245,7 @@ defineExpose({
           class="zoom-slider"
         />
       </div>
+      <button class="zoom-hud-btn" @click="zoomOut" title="Zoom Out">-</button>
       <span class="zoom-type">{{ hasHardwareZoom ? 'HW' : 'DG' }}</span>
     </div>
   </div>
@@ -276,6 +292,7 @@ defineExpose({
   pointer-events: auto;
   box-shadow: 0 0 10px rgba(0, 255, 255, 0.1);
   width: 44px;
+  touch-action: none; /* Prevents scroll interference */
 
   .zoom-readout {
     font-size: 10px;
@@ -316,6 +333,33 @@ defineExpose({
       border-radius: 0;
       margin-top: -4px;
       box-shadow: 0 0 6px var(--neon-cyan);
+    }
+  }
+
+  .zoom-hud-btn {
+    background: rgba(0, 255, 255, 0.1);
+    border: 1px solid var(--border-cyan);
+    color: var(--neon-cyan);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: bold;
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    user-select: none;
+    
+    &:hover {
+      background: rgba(0, 255, 255, 0.3);
+      border-color: var(--neon-cyan);
+      box-shadow: 0 0 6px var(--neon-cyan);
+    }
+    
+    &:active {
+      transform: scale(0.9);
     }
   }
 

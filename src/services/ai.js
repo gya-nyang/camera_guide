@@ -38,7 +38,7 @@ export const analyzePhoto = async (base64Image, apiKey) => {
           },
           imageGenPrompt: {
             type: 'STRING',
-            description: 'A highly detailed, professional English prompt to generate a stunning, award-winning, high-end masterpiece version of this exact scene. Focus on professional composition (e.g. rule of thirds, leading lines), camera gear, lighting (e.g. golden hour, dramatic lighting), and cinematic atmosphere.'
+            description: 'A highly detailed, professional English prompt to generate a stunning, award-winning version of this exact composition. The prompt MUST describe the original scene\'s subjects, colors, clothing, objects, and background elements in detail to ensure the generated image matches the original scene as closely as possible, while upgrading the lighting, camera details, focus, and composition quality.'
           },
           sketchGuidelines: {
             type: 'STRING',
@@ -53,7 +53,7 @@ export const analyzePhoto = async (base64Image, apiKey) => {
   const systemPrompt = `You are an expert professional photographer and composition mentor.
 Analyze the provided image and output a JSON object containing:
 1. "compositionAnalysis": 2-3 bullet points in Korean evaluating the composition, framing, and lighting of the current shot.
-2. "imageGenPrompt": A detailed, high-quality, professional English prompt to generate a stunning, award-winning version of this exact composition (optimized for image generation models like Imagen 3 or SDXL, focusing on lighting, atmosphere, and professional camera gear).
+2. "imageGenPrompt": A detailed, high-quality, professional English prompt to generate a stunning, award-winning version of this exact composition (optimized for image generation models like Imagen 3/Gemini 2.5 Flash Image, focusing on lighting, atmosphere, and professional camera gear). It is CRITICAL to preserve all main elements, subjects, background, colors, clothing, and overall layout of the original image as closely as possible. Describe the original scene's contents in detail to guide the generator.
 3. "sketchGuidelines": A simple Korean instruction on how to adjust physical positioning or camera angles to match this masterpiece.
 
 Be specific and constructive.`

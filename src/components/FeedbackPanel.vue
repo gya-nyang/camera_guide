@@ -29,10 +29,90 @@ const props = defineProps({
   statusLogs: {
     type: Array,
     default: () => []
+  },
+  selectedFilter: {
+    type: String,
+    default: 'none'
   }
 })
 
-const emit = defineEmits(['close', 'startTrace'])
+const emit = defineEmits(['close', 'startTrace', 'updateFilter'])
+
+const filterOptions = [
+  { id: 'none', name: 'ORIGINAL' },
+  { id: 'cyberpunk', name: 'CYBER' },
+  { id: 'blueprint', name: 'BLUEPRINT' },
+  { id: 'grayscale', name: 'MONO' },
+  { id: 'vintage', name: 'VINTAGE' },
+  { id: 'high-contrast', name: 'CONTRAST' }
+]
+
+const downloadImage = (imageSrc, filename, filterType) => {
+  if (!imageSrc) return
+  
+  if (filterType === 'none' || !filterType) {
+    const link = document.createElement('a')
+    link.href = imageSrc
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    return
+  }
+  
+  const img = new Image()
+  img.crossOrigin = 'anonymous'
+  img.onload = () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth
+    canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')
+    
+    let filterString = ''
+    switch (filterType) {
+      case 'cyberpunk':
+        filterString = 'hue-rotate(30deg) saturate(1.8) contrast(1.2)'
+        break
+      case 'blueprint':
+        filterString = 'invert(1) sepia(1) saturate(8) hue-rotate(190deg) brightness(1.2) contrast(1.5)'
+        break
+      case 'grayscale':
+        filterString = 'grayscale(1) contrast(1.2)'
+        break
+      case 'vintage':
+        filterString = 'sepia(0.6) contrast(0.9) brightness(1.05)'
+        break
+      case 'high-contrast':
+        filterString = 'contrast(1.6) brightness(0.95)'
+        break
+      default:
+        filterString = 'none'
+    }
+    
+    ctx.filter = filterString
+    ctx.drawImage(img, 0, 0)
+    
+    try {
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.9)
+      const link = document.createElement('a')
+      link.href = dataUrl
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+    } catch (err) {
+      console.error('Canvas export error:', err)
+      // Fallback
+      const link = document.createElement('a')
+      link.href = imageSrc
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+    }
+  }
+  img.src = imageSrc
+}
 
 // Parse exactly 2 bullet points from compositionAnalysis for display
 const parsedAnalysis = computed(() => {
@@ -143,7 +223,7 @@ onUnmounted(() => {
             >
               <!-- After (Masterpiece) Image -->
               <div class="image-after">
-                <img :src="masterpieceImage" alt="Masterpiece" />
+                <img :src="masterpieceImage" alt="Masterpiece" :class="'filter-' + selectedFilter" />
                 <span class="image-label label-after">AI MASTERPIECE</span>
               </div>
 
@@ -167,6 +247,35 @@ onUnmounted(() => {
               <img :src="capturedImage" alt="Captured Frame" class="captured-thumbnail" />
               <div class="scanner-laser"></div>
               <span class="thumbnail-tag">SQUARE CAPTURE (1:1)</span>
+            </div>
+
+            <!-- Filter Selection Controls -->
+            <div class="filter-controls-panel tactical-panel" v-if="masterpieceImage">
+              <span class="filter-label">MASTERPIECE FILTER:</span>
+              <div class="filter-options-grid">
+                <button
+                  v-for="filter in filterOptions"
+                  :key="filter.id"
+                  :class="['btn-tactical-small', { 'active': selectedFilter === filter.id }]"
+                  @click="emit('updateFilter', filter.id)"
+                >
+                  {{ filter.name }}
+                </button>
+              </div>
+            </div>
+
+            <!-- Download Button Controls -->
+            <div class="download-controls-panel" v-if="capturedImage">
+              <button class="btn-tactical download-btn" @click="downloadImage(capturedImage, 'captured-original.jpg', 'none')">
+                <span>↓</span> DOWNLOAD ORIGINAL
+              </button>
+              <button 
+                v-if="masterpieceImage"
+                class="btn-tactical success download-btn" 
+                @click="downloadImage(masterpieceImage, 'nanobanana-masterpiece.jpg', selectedFilter)"
+              >
+                <span>↓</span> DOWNLOAD MASTERPIECE
+              </button>
             </div>
 
             <!-- Diagnostic Feedback screen -->
@@ -638,6 +747,45 @@ onUnmounted(() => {
     border: 1px solid rgba(57, 255, 20, 0.4);
     color: var(--neon-green);
     text-shadow: 0 0 4px var(--neon-green);
+  }
+}
+
+/* Filter Selection Controls */
+.filter-controls-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 2px;
+  border-color: var(--border-cyan);
+
+  .filter-label {
+    font-size: 10px;
+    font-weight: bold;
+    color: var(--text-muted);
+  }
+
+  .filter-options-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+}
+
+/* Download buttons panel */
+.download-controls-panel {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+
+  .download-btn {
+    flex: 1;
+    font-size: 11px;
+    padding: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
   }
 }
 </style>
